@@ -1,4 +1,4 @@
-name: Build latest APK and IPA
+name: Build latest APK
 
 on:
   push:
@@ -46,50 +46,3 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
-  ios:
-    name: Build iOS IPA (unsigned, self-sign to install)
-    runs-on: macos-15
-    timeout-minutes: 30
-    steps:
-      - name: Check out iOS client source
-        uses: actions/checkout@v4
-        with:
-          repository: yehu-imei/linyu-ios
-          path: ios-src
-      - name: Install XcodeGen and generate project
-        working-directory: ios-src
-        run: |
-          xcodebuild -version
-          brew install xcodegen
-          xcodegen generate
-      - name: Archive without signing
-        working-directory: ios-src
-        run: |
-          set -o pipefail
-          xcodebuild archive \
-            -project LinYu.xcodeproj \
-            -scheme LinYu \
-            -configuration Release \
-            -destination 'generic/platform=iOS' \
-            -archivePath build/LinYu.xcarchive \
-            CODE_SIGN_IDENTITY="" \
-            CODE_SIGNING_REQUIRED=NO \
-            CODE_SIGNING_ALLOWED=NO \
-            ENABLE_BITCODE=NO
-      - name: Package unsigned IPA
-        working-directory: ios-src
-        run: |
-          set -euo pipefail
-          APP="build/LinYu.xcarchive/Products/Applications/LinYu.app"
-          test -d "$APP"
-          rm -rf build/Payload build/LinYu-unsigned.ipa
-          mkdir -p build/Payload
-          cp -R "$APP" build/Payload/
-          cd build && zip -qry LinYu-unsigned.ipa Payload
-          ls -lh LinYu-unsigned.ipa
-      - uses: actions/upload-artifact@v4
-        with:
-          name: LinYu-unsigned-ipa
-          path: ios-src/build/LinYu-unsigned.ipa
-          if-no-files-found: error
-          retention-days: 30
