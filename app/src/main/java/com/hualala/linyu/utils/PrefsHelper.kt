@@ -208,6 +208,9 @@ object PrefsHelper {
                 // 学号和余额是账号数据，换账号必须清掉，否则会显示上一任的
                 .remove("userStudentId").remove("campusBalance").remove("campusBalanceTime")
                 .remove("walletBalance")
+                // 学校名是上一任账号的项目名，不清的话换学校登录后、
+                // 新项目名拉回来之前（甚至拉不到时）一直显示旧学校
+                .remove("schoolName")
                 .remove("manualBalance").remove("manualBalanceTime")
             prefs.all.keys
                 .filter {
@@ -819,6 +822,39 @@ object PrefsHelper {
     fun clearOccupied() {
         if (prefs.getString("occupiedSnCode", "")!!.isEmpty()) return
         prefs.edit().remove("occupiedSnCode").remove("occupiedAtMs").apply()
+    }
+
+    // ── 小组件开阀「结果未知」记录 ──
+    //
+    // downRate 一旦发出、确认却没跑完（慢网 / 进程被杀），本地必须留一条
+    // 「这台设备可能已经开了一单」的持久记录，卡片显示「点此刷新」走对账，
+    // 而不是回到空闲让用户再点一次重复下单。以前这条记录只存在内存 map 里，
+    // 广播超时进程被回收就丢了——恰好是最需要它的场景。
+    //
+    // 写入时机在 downRate 发出**之前**（write-ahead），且用 commit() 同步落盘：
+    // 进程在请求飞行途中被杀，记录也已经在盘上了。明确结果
+    // （Opened / Resumed / Failed / InUseByOthers）回来后由调用方清除。
+
+    private fun widgetOpenRecoveryKey(snCode: String, owner: String) =
+        "widgetOpenRecovery.$owner.$snCode"
+
+    /** 同步落盘一条开阀尝试记录；返回是否写成功。 */
+    fun saveWidgetOpenRecovery(snCode: String, owner: String, attemptedAtMs: Long): Boolean {
+        if (snCode.isBlank() || owner.isBlank() || attemptedAtMs <= 0L) return false
+        return prefs.edit()
+            .putLong(widgetOpenRecoveryKey(snCode, owner), attemptedAtMs)
+            .commit()
+    }
+
+    /** 这台设备在这个账户下未对账的开阀尝试时间；没有返回 0。 */
+    fun widgetOpenRecoveryAt(snCode: String, owner: String): Long {
+        if (snCode.isBlank() || owner.isBlank()) return 0L
+        return prefs.getLong(widgetOpenRecoveryKey(snCode, owner), 0L)
+    }
+
+    fun clearWidgetOpenRecovery(snCode: String, owner: String) {
+        if (snCode.isBlank() || owner.isBlank()) return
+        prefs.edit().remove(widgetOpenRecoveryKey(snCode, owner)).apply()
     }
 
     internal fun manualBalance(): ManualBalance? {
