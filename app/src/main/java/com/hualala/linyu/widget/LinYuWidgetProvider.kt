@@ -127,7 +127,7 @@ open class LinYuWidgetProvider : AppWidgetProvider() {
             // 否则两条协程都能通过下面的 canHandle 检查、重复下单/关阀。
             // 门闩与 busy token 配套：token 记所有权（委托 / 收尾只认它），
             // 门闩保证同一时刻只有一个动作能领到 token 真正执行。
-            if (!WidgetActionGate.tryAcquire()) {
+            if (!WidgetBridge.tryAcquireActionGate()) {
                 // 不重绘：正在跑的那个动作收尾时会 renderAll。
                 AppLogger.i("Widget action ignored, another control action is in flight: $action")
                 pending.finish()
@@ -329,10 +329,20 @@ internal object WidgetBridge {
      */
     private val gateToken = java.util.concurrent.atomic.AtomicLong(0L)
 
+    /** [WidgetActionGate] 发的持有 token；释放时凭它对号，旧持有者放不了新门闩。 */
+    private val actionGateToken = java.util.concurrent.atomic.AtomicLong(0L)
+
+    /** 抢互斥门闩并记下持有 token。持有者超时未释放时门闩内部会接管。 */
+    fun tryAcquireActionGate(): Boolean {
+        val token = WidgetActionGate.tryAcquire() ?: return false
+        actionGateToken.set(token)
+        return true
+    }
+
     /** 只在 [token] 仍是门闩持有者时释放；已被释放 / 换人时什么都不做。 */
     private fun releaseGateIf(token: Long) {
         if (token != 0L && gateToken.compareAndSet(token, 0L)) {
-            WidgetActionGate.release()
+            WidgetActionGate.release(actionGateToken.getAndSet(0L))
         }
     }
 
@@ -342,7 +352,7 @@ internal object WidgetBridge {
      */
     fun releaseActionGate() {
         gateToken.set(0L)
-        WidgetActionGate.release()
+        WidgetActionGate.release(actionGateToken.getAndSet(0L))
     }
 
     private val recoveries = mutableMapOf<WidgetStartTarget, WidgetOpenRecovery>()
@@ -510,9 +520,12 @@ internal object WidgetBridge {
      * 新代码应优先用 [clearBusy] 带 token。
      */
     fun clearBusy() {
+        // 只在转交 App 的动作收尾时释放门闩：无关路径（旧通知、App 内
+        // 非小组件停止）调到这里不能误放正在跑的动作的互斥门闩。
+        // 转交 App 后若 App 没收尾，门闩靠持有超时兜底接管。
+        val owner = busyGate.current()?.owner
         busyGate.clearAny()
-        // 转交 App 的关阀等无 token 终局路径在这里收尾，互斥门闩跟着一起释放。
-        releaseActionGate()
+        if (owner == WidgetBusyGate.Owner.APP) releaseActionGate()
     }
 
     /** widget 被从桌面删除时调用 */
@@ -583,7 +596,7 @@ internal object WidgetBridge {
         val app = context.applicationContext
         // 与小组件广播共用同一把门闩：磁贴和桌面小组件并发点击时
         // 也只能有一个控制动作在跑。
-        if (!WidgetActionGate.tryAcquire()) {
+        if (!tryAcquireActionGate()) {
             AppLogger.i("Control action ignored, another control action is in flight: $action")
             ensureInit(app)
             renderAll(app)
