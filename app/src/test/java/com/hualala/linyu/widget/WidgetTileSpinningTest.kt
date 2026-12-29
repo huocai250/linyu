@@ -17,14 +17,12 @@ class WidgetTileSpinningTest {
 
     @Test
     fun unknownDoesNotSpinSoTileStaysTappableForRefresh() {
-        // Regression: UNKNOWN used to spin forever with every click
-        // removed, so the 1x1 tile could never trigger the reconcile
-        // refresh that actionIntent maps it to.
+        // UNKNOWN used to spin forever with every click removed, so the
+        // 1x1 tile could never trigger the reconcile refresh.
         assertFalse(WidgetRenderer.tileSpinning(WidgetRenderer.DisabledReason.UNKNOWN))
         assertEquals("点此刷新", WidgetRenderer.DisabledReason.UNKNOWN.shortText)
         // UNKNOWN must not become a notice: actionIntent checks
-        // isNotice first and would turn the tap into a fresh start,
-        // risking a duplicate order instead of a read-only refresh.
+        // isNotice first and would turn the tap into a fresh start.
         assertFalse(WidgetRenderer.DisabledReason.UNKNOWN.isNotice)
     }
 
@@ -35,5 +33,6 @@ class WidgetTileSpinningTest {
         assertFalse(WidgetRenderer.tileSpinning(WidgetRenderer.DisabledReason.NETWORK))
         assertFalse(WidgetRenderer.tileSpinning(WidgetRenderer.DisabledReason.DEVICE_NOT_FOUND))
         assertFalse(WidgetRenderer.tileSpinning(WidgetRenderer.DisabledReason.IN_USE_BY_OTHERS))
+        assertFalse(WidgetRenderer.tileSpinning(WidgetRenderer.DisabledReason.OPERATION_FAILED))
     }
 }
